@@ -1,0 +1,28 @@
+:root{color-scheme:light dark;--bg:#eef1ee;--panel:#fff;--ink:#17201c;--accent:#0f8a5f}
+@media(prefers-color-scheme:dark){:root{--bg:#161a19;--panel:#222826;--ink:#e8eeea;--accent:#3ccf91}}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;padding:16px}
+main{max-width:980px;margin:auto;display:grid;gap:16px 32px;grid-template-columns:minmax(0,1fr)}
+header{grid-column:1/-1}h1{font-size:2rem;letter-spacing:-.03em}
+@media(min-width:800px){main{grid-template-columns:minmax(0,1fr) 280px}.table{width:100%;max-width:max(320px,calc(100vh - 220px))}}
+button,select{font:inherit;color:inherit}
+.player{display:flex;justify-content:space-between;padding:8px 12px;border-left:4px solid transparent}
+.player.active{border-color:var(--accent);background:var(--panel)}
+time{font-size:1.4rem;font-variant-numeric:tabular-nums;font-weight:700}
+.board{position:relative;display:grid;grid-template:repeat(8,1fr)/repeat(8,1fr);aspect-ratio:1;container-type:inline-size;margin:8px 0}
+.board>button{position:relative;border:0;padding:0;display:grid;place-items:center;min-width:0;min-height:0;font-size:9.5cqw;line-height:1;cursor:pointer}
+.board .light{background:#dfe6da}.board .dark{background:#5f8270}
+.board .last{box-shadow:inset 0 0 0 100px #e8c84a66}.board .sel{box-shadow:inset 0 0 0 4px #e8c84a}
+.board .check{background:#c9534a}
+.dot::after{content:'';position:absolute;width:26%;height:26%;border-radius:50%;background:#0b3d2a80}
+.take{outline:4px solid #0b3d2a80;outline-offset:-4px}
+.w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000}.b{color:#161a19}
+.board span{cursor:grab;user-select:none}
+i{position:absolute;font:600 10px system-ui;color:#111}.rank{top:2px;left:3px}.file{bottom:1px;right:3px}
+.overlay{position:absolute;inset:35% 10%;background:var(--panel);display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px;z-index:2}
+.overlay p{width:100%;text-align:center}.overlay button{font-size:2rem;padding:4px 14px}
+aside{display:flex;flex-direction:column;gap:16px}.status{font-size:1.2rem;font-weight:700}
+label{display:grid;gap:4px}select,.actions button{padding:10px 14px;background:var(--panel);border:1px solid #8886;border-radius:6px}
+.actions{display:flex;flex-wrap:wrap;gap:8px}button:disabled{opacity:.4}
+:focus-visible{outline:3px solid var(--accent);outline-offset:-3px}
+ol{max-height:240px;overflow:auto;padding-left:2.5em}li span{display:inline-block;width:6em}
