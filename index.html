@@ -1,0 +1,115 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ModiChess</title>
+<meta name="claude:search" content="ModiChess is a playable chess variant with custom pieces and a classic mode. Play a friend by passing the phone, or play the computer at three levels.">
+<style>
+:root{color-scheme:light;--bg:#eef0f6;--fg:#1d2140;--card:#fff;--lt:#d9def0;--dk:#7c86b8;--hi:#f2c14e;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#14172b;--fg:#e8eaf8;--card:#222745;--lt:#b9c0de;--dk:#555f94}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#14172b;--fg:#e8eaf8;--card:#222745;--lt:#b9c0de;--dk:#555f94}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px system-ui,sans-serif}
+main{max-width:480px;margin:auto;padding:12px}h1{margin:0 0 8px;font:700 28px Georgia,serif}
+select,button{font:inherit;padding:8px 10px;border-radius:6px;border:1px solid var(--dk);background:var(--card);color:var(--fg)}
+.bar{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+#board{display:grid;grid-template-columns:repeat(8,1fr);border:3px solid var(--fg)}
+.sq{aspect-ratio:1;padding:0;border:0;border-radius:0;position:relative;background:var(--lt);min-width:0}
+.sq.d{background:var(--dk)}.sq.sel,.sq.last{box-shadow:inset 0 0 0 3px var(--hi)}.sq.chk{background:#d9545b}
+.sq.to::after{content:"";position:absolute;inset:36%;border-radius:50%;background:#1d8a5f}
+svg{width:100%;height:100%;display:block;position:absolute;inset:0}
+#cover{position:fixed;inset:0;background:var(--bg);display:none;place-content:center;text-align:center;gap:16px;z-index:5}
+#log,#info{font-size:13px;line-height:1.5}
+</style></head><body><main>
+<h1>ModiChess</h1>
+<div class="bar"><select id="mode"><option value="modi">ModiChess</option><option value="classic">Classic</option></select>
+<select id="foe"><option value="0">Pass the phone</option><option value="1">Computer: easy</option><option value="2">Computer: medium</option><option value="3">Computer: hard</option></select>
+<button id="new">New game</button><button id="undo">Undo</button></div>
+<p id="status" aria-live="polite"></p><div id="board"></div>
+<div class="bar" id="act"></div><p id="info"></p><p id="lost"></p><p id="log"></p>
+</main><div id="cover"><h1 id="who"></h1><button id="ready">Show the board</button></div>
+<script>
+const NAMES={K:'King',Q:'Queen',R:'Rook',B:'Bishop',N:'Knight',P:'Pawn',Z:'Kamikaze',C:'Centaur',H:'Chameleon',I:'Prince',J:'Joker',M:'Mezhnik'};
+const VAL={P:1,N:3,B:3,R:5,Q:9,Z:2,H:3.5,C:8.7,I:4,J:4,M:4,K:1000};
+const HELP={P:'Moves like a normal pawn.',Z:'A pawn that explodes (3×3) when captured. Kings survive. Your opponent sees a plain pawn.',C:'Moves like a rook or a knight.',H:'Moves like a bishop or one step forward. Captures only diagonally.',I:'Up to 2 squares in any direction. Can rescue a checkmated king and take the crown.',J:'Copies pieces within its 5×5 area, either colour (not pawns or Jokers). Otherwise steps like a king.',M:'Swallows either colour (not kings) and copies what it holds. Spits out the last one first.',K:'One step any direction.'};
+// Provisional rules: edit here
+const RULES={doubleStep:true,promoteTo:'CHJM',blast:1};
+const O=[[1,0],[-1,0],[0,1],[0,-1]],D=[[1,1],[1,-1],[-1,1],[-1,-1]],A=O.concat(D),L=[[1,2],[2,1],[-1,2],[-2,1],[1,-2],[2,-1],[-1,-2],[-2,-1]];
+const on=(r,c)=>r>=0&&r<8&&c>=0&&c<8,sqn=i=>'abcdefgh'[i%8]+(8-(i>>3));
+function start(mode){const b=Array(64).fill(null),back=mode=='modi'?'CHIJKMHC':'RNBQKBNR',front=mode=='modi'?'ZPPPPPPZ':'PPPPPPPP';
+for(let c=0;c<8;c++)[[0,back,'b'],[1,front,'b'],[6,front,'w'],[7,back,'w']].forEach(([r,s,k])=>b[r*8+c]={t:s[c],c:k});
+return{b,turn:'w',ep:-1,mode,log:[],lost:[],last:[]}}
+function types(b,i){const p=b[i];if(p.t=='M'){const h=(p.h||[]).map(x=>'JM'.includes(x.t)?'K':x.t);return h.length?h:['K']}
+if(p.t!='J')return[p.t];const s=new Set;for(let r=-2;r<=2;r++)for(let c=-2;c<=2;c++){const y=(i>>3)+r,x=i%8+c;if((r||c)&&on(y,x)){const q=b[y*8+x];if(q&&!'PZJ'.includes(q.t))types(b,y*8+x).forEach(t=>s.add(t))}}return s.size?[...s]:['K']}
+function pseudo(s,i){const b=s.b,p=b[i],r=i>>3,c=i%8,out=new Map,eat=p.t=='M';
+const add=(j,x)=>{out.set(j,{from:i,to:j,...x});};
+const hit=(y,x)=>{if(!on(y,x))return false;const q=b[y*8+x];if(!q||q.c!=p.c||(eat&&q.t!='K'))add(y*8+x);return!q};
+const slide=(ds,n=7)=>ds.forEach(([a,d])=>{for(let k=1;k<=n&&hit(r+a*k,c+d*k);k++);});
+const leap=ds=>ds.forEach(([a,d])=>hit(r+a,c+d));
+const f=p.c=='w'?-1:1;
+for(const t of types(b,i)){
+if(t=='K')leap(A);if(t=='N'||t=='C')leap(L);if(t=='R'||t=='C'||t=='Q')slide(O);if(t=='B'||t=='H'||t=='Q')slide(D);if(t=='I')slide(A,2);
+if(t=='H'&&on(r+f,c)&&!b[(r+f)*8+c])add((r+f)*8+c);
+if(t=='P'||t=='Z'){if(on(r+f,c)&&!b[(r+f)*8+c]){add((r+f)*8+c);if(RULES.doubleStep&&r==(f<0?6:1)&&!b[(r+2*f)*8+c])add((r+2*f)*8+c)}
+for(const d of[-1,1])if(on(r+f,c+d)){const j=(r+f)*8+c+d,q=b[j];if(q&&(q.c!=p.c||eat&&q.t!='K'))add(j);else if(j==s.ep&&s.mode=='classic')add(j,{ep:1})}}}
+return[...out.values()]}
+function all(s,col){const m=[];s.b.forEach((p,i)=>{if(!p||p.c!=col)return;m.push(...pseudo(s,i).flatMap(x=>s.mode=='modi'&&'PZ'.includes(p.t)&&(x.to<8||x.to>55)?[...RULES.promoteTo].map(pr=>({...x,pr})):[x]));
+if(p.t=='M'&&p.h&&p.h.length)for(const[a,d]of A){const y=(i>>3)+a,x=i%8+d;if(on(y,x)&&!s.b[y*8+x])m.push({from:i,to:y*8+x,spit:1})}});return m}
+function attacked(s,j,by){return s.b.some((p,i)=>p&&p.c==by&&pseudo(s,i).some(m=>m.to==j&&!m.ep))}
+const other=c=>c=='w'?'b':'w';
+function inCheck(s,col){const k=s.b.findIndex(p=>p&&p.t=='K'&&p.c==col);return k<0||attacked(s,k,other(col))}
+function apply(s,m){const b=s.b.slice(),n={...s,b,turn:other(s.turn),ep:-1,last:[m.from,m.to],lost:s.lost.slice(),boom:0};let p=b[m.from];
+const die=q=>q&&n.lost.push(q);
+if(m.spit){const h=p.h.slice();b[m.to]=h.pop();b[m.from]={...p,h};return n}
+const j=m.ep?m.to+(p.c=='w'?8:-8):m.to,q=b[j];b[j]=null;b[m.from]=null;
+if(q){if(p.t=='M'&&!'PZ'.includes(q.t))p={...p,h:[...(p.h||[]),q]};else die(q);(q.h||[]).forEach(die)}
+b[m.to]=p;
+if(q&&q.t=='Z'){n.boom=1;const R=RULES.blast;for(let a=-R;a<=R;a++)for(let d=-R;d<=R;d++){const y=(m.to>>3)+a,x=m.to%8+d;if(on(y,x)){const v=b[y*8+x];if(v&&v.t!='K'){die(v);(v.h||[]).forEach(die);b[y*8+x]=null}}}}
+if(b[m.to]&&'PZ'.includes(p.t)){if(m.to<8||m.to>55)b[m.to]={t:s.mode=='classic'?'Q':m.pr,c:p.c};if(Math.abs(m.to-m.from)==16)n.ep=(m.to+m.from)/2}
+if(s.mode=='classic'){if(p.t=='K'){b[m.to]={...p,mv:1};if(Math.abs(m.to-m.from)==2){const a=m.to>m.from,rf=a?m.from+3:m.from-4;b[(m.from+m.to)/2]={...b[rf],mv:1};b[rf]=null}}if(p.t=='R')b[m.to]={...p,mv:1}}
+return n}
+function legal(s){const me=s.turn,res=all(s,me).filter(m=>!inCheck(apply(s,m),me));
+if(s.mode=='classic'){const k=s.b.findIndex(p=>p&&p.t=='K'&&p.c==me),K=s.b[k];if(K&&!K.mv&&!inCheck(s,me))for(const[d,rf,gap]of[[1,k+3,[1,2]],[-1,k-4,[-1,-2,-3]]]){const R=s.b[rf];if(R&&R.t=='R'&&R.c==me&&!R.mv&&gap.every(g=>!s.b[k+g])&&![1,2].some(g=>attacked(s,k+d*g,other(me))))res.push({from:k,to:k+2*d})}}
+if(!res.length&&inCheck(s,me)&&s.b.some(p=>p&&p.t=='I'&&p.c==me))for(const m of all(s,me).filter(x=>s.b[x.from].t=='I'))if(!inCheck(crown(apply(s,m),me),me))res.push({...m,rescue:1});
+return res}
+function crown(s,col){const b=s.b,k=b.findIndex(p=>p&&p.t=='K'&&p.c==col),i=b.findIndex(p=>p&&p.t=='I'&&p.c==col);if(i<0)return{...s,b:b.map((p,x)=>x==k?null:p)};if(k>=0)b[k]=null;b[i]={t:'K',c:col};return s}
+const play=(s,m)=>m.rescue?crown(apply(s,m),s.turn):apply(s,m);
+// AI sees only what a human opponent would
+function score(s,col){return s.b.reduce((v,p)=>p?v+(p.c==col?1:-1)*(VAL[p.t]+(p.h||[]).reduce((a,x)=>a+(x.c==col?VAL[x.t]:-VAL[x.t])*.3,0)):v,0)}
+function search(s,d,a,z){const me=s.turn;if(!s.b.some(p=>p&&p.t=='K'&&p.c==me))return-9999-d;if(!d)return score(s,me);
+for(const m of all(s,me).sort((x,y)=>!!s.b[y.to]-!!s.b[x.to])){const v=-search(apply(s,m),d-1,-z,-a);if(v>a)a=v;if(a>=z)break}return a}
+function aiMove(s,lv){const fake={...s,b:s.b.map(p=>p&&p.t=='Z'&&p.c!=s.turn?{t:'P',c:p.c}:p)};
+return legal(s).map(m=>({m,v:Math.random()*(lv==1?8:.2)-search(play(fake,m),lv-1,-1e5,1e5)})).sort((a,b)=>b.v-a.v)[0].m}
+// Original artwork
+const ART={K:'M20 4h5v5h5v5h-5v5c12-6 18 7 7 14l2 7H11l2-7C2 26 8 13 20 19v-5h-5V9h5z',Q:'M7 13l8 9 2-15 6 14 5-14 2 15 8-9-4 22 3 6H8l3-6z',R:'M11 7h6v5h4V7h4v5h4V7h6v11l-5 3v13l5 7H10l5-7V21l-4-3z',B:'M22 5c13 10 12 20 4 26l8 10H11l8-10C11 25 9 15 22 5z',N:'M12 41c0-14 9-15 9-19l-10 5-4-7L20 9l2-5 4 6c14 4 12 19 8 31z',P:'M22 8a8 8 0 0 1 4 15l7 18H12l7-18a8 8 0 0 1 3-15z'};
+const X={Z:'<path d="M26 11q2-8 9-5" fill="none"/><path d="M36 1l1 4 4 1-4 2v4l-3-3-4 1 3-3-2-4 3 2z" fill="#e8483f"/><circle cx="22" cy="31" r="4" fill="#e8483f"/>',
+C:'<path d="M12 41V29h4v-5h13v5h4v12z"/><path d="M17 24c0-7 4-8 4-10l-7 3-2-5 9-7 2-3 2 4c9 2 9 12 4 18z" fill="#2a9d8f"/>',
+H:'<path d="M22 4c14 8 14 24 5 29l7 8H11l7-8C9 28 9 13 22 4z"/><path d="M22 26c-10-2-7-15 2-13 6 2 4 10-1 8-3-1-2-5 1-4" fill="none" stroke="#2fae5f" stroke-width="3"/>',
+I:'<path d="M22 14a7 7 0 0 1 4 13l7 14H12l7-14a7 7 0 0 1 3-13z"/><path d="M14 13l-1-10 5 4 4-6 4 6 5-4-1 10z" fill="#f2c14e"/>',
+J:'<path d="M12 33Q2 27 6 13q8 2 11 10l5-18 5 18q3-8 11-10 4 14-6 20z" fill="#9b5de5"/><path d="M11 33h22v8H11z"/><g fill="#f2c14e"><circle cx="6" cy="11" r="3"/><circle cx="22" cy="5" r="3"/><circle cx="38" cy="11" r="3"/></g>',
+M:'<path d="M7 21Q8 7 22 7t15 14z"/><path d="M7 26h30v15H7z"/><path d="M7 21h30v5l-4 5-4-5-4 5-4-5-4 5-4-5-3 5-3-5z" fill="#e8708a"/><circle cx="22" cy="15" r="3" fill="#2a9df4"/>'};
+function icon(p,t=p.t){return`<svg viewBox="0 0 45 45" role="img" aria-label="${p.c=='w'?'White':'Black'} ${NAMES[t]}" fill="${p.c=='w'?'#fff':'#282b3d'}" stroke="${p.c=='w'?'#282b3d':'#fff'}" stroke-width="1.6" stroke-linejoin="round">${t=='Z'?`<path d="${ART.P}"/>`+X.Z:X[t]||`<path d="${ART[t]}"/>`}${p.h&&p.h.length?`<circle cx="36" cy="9" r="8" fill="#f2c14e"/><text x="36" y="13" font-size="12" text-anchor="middle" fill="#000" stroke="none">${p.h.length}</text>`:''}</svg>`}
+const $=id=>document.getElementById(id);let S,hist,sel=-1,moves,lv=0,busy,gen=0;
+const viewer=()=>lv?'w':S.turn;
+const seen=p=>p.t=='Z'&&p.c!=viewer()?'P':p.t;
+function reset(){gen++;S=start($('mode').value);lv=+$('foe').value;hist=[];sel=-1;busy=0;moves=legal(S);$('cover').style.display='none';draw()}
+function draw(){const chk=inCheck(S,S.turn),bd=$('board'),flip=viewer()=='b';bd.innerHTML='';
+for(let k=0;k<64;k++){const i=flip?63-k:k,p=S.b[i],e=document.createElement('button');
+e.className='sq'+(((i>>3)+i)%2?' d':'')+(i==sel?' sel':S.last.includes(i)?' last':'')+(moves.some(m=>m.from==sel&&m.to==i)?' to':'')+(chk&&p&&p.t=='K'&&p.c==S.turn?' chk':'');
+e.setAttribute('aria-label',sqn(i));if(p)e.innerHTML=icon(p,seen(p));e.onclick=()=>tap(i);bd.append(e)}
+const who=S.turn=='w'?'White':'Black',rescue=moves[0]&&moves[0].rescue;
+$('status').textContent=!moves.length?(chk?`Checkmate. ${S.turn=='w'?'Black':'White'} wins.`:'Stalemate. Draw.'):S.b.every(p=>!p||p.t=='K')?'Only kings remain. Draw.':(S.boom?'Boom! ':'')+(busy?'Computer is thinking…':rescue?`${who} is mated: the Prince makes one rescue move and becomes King.`:`${who} to move${chk?', in check':''}.`);
+const p=S.b[sel];$('info').textContent=p?`${NAMES[seen(p)]}: ${HELP[seen(p)]||''}${p.h&&p.h.length?' Holding: '+p.h.map(x=>NAMES[x.t]).join(', ')+'. Tap an empty neighbour marked with a dot to move or spit.':''}`:'';
+$('lost').textContent=S.lost.length?'Captured: '+S.lost.map(x=>(x.c=='w'?'white ':'black ')+NAMES[x.t]).join(', '):'';
+$('log').textContent=S.log.map((x,i)=>`${i+1}. ${x}`).join('  ')}
+function tap(i){if(busy||(lv&&S.turn=='b'))return;const c=moves.filter(m=>m.from==sel&&m.to==i);$('act').innerHTML='';
+if(c.length>1){c.forEach(m=>{const b=document.createElement('button');b.textContent=m.pr?'Promote to '+NAMES[m.pr]:m.spit?'Spit out '+NAMES[S.b[sel].h.at(-1).t]:'Move here';b.onclick=()=>{$('act').innerHTML='';go(m)};$('act').append(b)});return}
+if(c[0])return go(c[0]);sel=S.b[i]&&S.b[i].c==S.turn?i:-1;draw()}
+function go(m){const p=S.b[m.from];hist.push(S);const n=play(S,m);
+n.log=[...S.log,(m.spit?'spit ':NAMES[p.t=='Z'?'P':p.t]+' '+sqn(m.from)+'–')+sqn(m.to)+(m.pr?'='+NAMES[m.pr]:'')+(n.boom?' boom':'')];S=n;sel=-1;moves=legal(S);
+const over=!moves.length;
+if(lv&&S.turn=='b'&&!over){busy=1;const g=gen;draw();setTimeout(()=>{if(g!=gen)return;const x=aiMove(S,lv);busy=0;go(x)},300);return}
+draw();if(!lv&&!over&&S.mode=='modi')cover()}
+function cover(){$('who').textContent='Pass to '+(S.turn=='w'?'White':'Black');$('cover').style.display='grid'}
+$('ready').onclick=()=>$('cover').style.display='none';
+$('undo').onclick=()=>{if(!hist.length)return;gen++;busy=0;S=hist.pop();while(lv&&S.turn=='b'&&hist.length)S=hist.pop();sel=-1;$('act').innerHTML='';moves=legal(S);draw();if(!lv&&S.mode=='modi')cover()};
+$('new').onclick=$('mode').onchange=$('foe').onchange=()=>{$('act').innerHTML='';reset()};
+reset();if(!lv)cover();
+</script></body></html>
